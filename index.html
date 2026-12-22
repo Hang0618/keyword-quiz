@@ -86,7 +86,7 @@ body.solo #rank{display:none}
 </style>
 </head>
 <body>
-<header><h1>关键字知否</h1><span id="net">连接中…</span></header>
+<header><h1>关键字知否</h1><span>版本 7　</span><span id="net">连接中…</span></header>
 <main>
 <div>
  <section id="join" hidden>
@@ -146,6 +146,7 @@ let isHost=!param, room=(param||Math.random().toString(36).slice(2,8)).toUpperCa
 const myId=sessionStorageGet();
 function sessionStorageGet(){let v;try{v=sessionStorage.kwid}catch(e){}v=v||Math.random().toString(36).slice(2,12);try{sessionStorage.kwid=v}catch(e){}return v}
 
+const VER=7;
 let rej={}, quit=false, fx=[], lastK=null, lastPhase='';
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const anim=(el,frames,ms)=>el.animate(calm?frames.map(f=>({opacity:f.opacity??1})):frames,{duration:ms,easing:'ease-out'});
@@ -189,7 +190,7 @@ function publish(){
  const old=view.qid;
  view={phase:game.phase,mode:game.mode,lang:game.lang,word:game.word,i:qi,n:deck.length,qid,sec:game.sec,
   left:Math.max(0,end-Date.now()),done:game.answers?[...game.answers.keys()]:[],
-  players:list,watch:watchers.size,watchers:[...watchers],fx:fx.slice(-60),rej};
+  players:list,watch:watchers.size,watchers:[...watchers],fx:fx.slice(-60),rej,ver:VER};
  send('state',view);
  render(old!==qid);
 }
@@ -277,7 +278,8 @@ function lobbyUI(v){
  const show=!isHost&&!!me&&v.phase!=='play';
  $('lobby').hidden=!show;
  if(show){$('readyBtn').hidden=!!me.ready;$('readyBtn').textContent=v.phase==='over'?'继续参加':'准备';
-  $('wait').textContent=!me.ready?'':all?'等待裁判开始比赛':'等待其他玩家准备'}
+  $('wait').textContent=!me.ready?'你还没有准备，请点下面的按钮':all?'等待裁判开始比赛':'等待其他玩家准备'}
+ if(!isHost&&joined&&v.ver!==undefined&&v.ver!==VER||!isHost&&joined&&v.qid!==undefined&&v.ver===undefined)$('info').textContent='裁判页面版本不同，请裁判和玩家都刷新到最新版';
  if(quit)$('info').textContent='你已退出。想再参加，请重新打开分享链接。';
 }
 $('readyBtn').onclick=()=>send('up',{t:'ready',id:myId},1);
