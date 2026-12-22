@@ -68,6 +68,21 @@ body.solo #rank{display:none}
 #hist li{padding:6px 0;border-bottom:1px solid #ffffff14;font-size:14px}
 #hist li b{font-size:20px;margin-right:10px}
 #hist li.new{color:#ffcf5c}
+.row em,#hist li::before{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:900 17px system-ui;background:#56639c;color:#fff}
+.row:nth-child(n) em{font-style:normal}
+.row em.r1,#hist li:nth-child(1)::before{background:#ffcf5c;color:#151a2e}
+.row em.r2,#hist li:nth-child(2)::before{background:#d5dbea;color:#151a2e}
+.row em.r3,#hist li:nth-child(3)::before{background:#e39a62;color:#151a2e}
+#hist ol{list-style:none;padding:0;counter-reset:n}
+#hist li{display:flex;align-items:center;gap:10px;counter-increment:n}
+#hist li::before{content:counter(n)}
+#ready{font-size:12px;color:#aab3d6;margin:4px 0 8px}
+#ready.all{color:#4ee39a}
+#lobby{margin-top:12px;text-align:center}
+#lobby button{margin:4px;padding:10px 24px}
+#start.go{background:#218c55;animation:go 1s infinite alternate}
+@keyframes go{to{box-shadow:0 0 0 6px #4ee39a66}}
+@media(prefers-reduced-motion:reduce){#start.go{animation:none}}
 </style>
 </head>
 <body>
@@ -83,6 +98,7 @@ body.solo #rank{display:none}
   <div id="pop" aria-live="polite"></div>
   <div id="word">?</div>
   <div id="bar"><i></i></div>
+  <div id="lobby" hidden><div id="wait"></div><button id="readyBtn">准备</button><button id="quit">退出</button></div>
   <div id="ans" class="g" hidden><button id="yes">是</button><button id="no">否</button></div>
  </section>
  <div id="soloBar" class="g"><button id="again">重新开始</button><button id="back">返回控制台</button></div>
@@ -108,7 +124,7 @@ body.solo #rank{display:none}
   <button id="copy">复制链接</button>
  </section>
  <section id="hist">历史榜（本机最高 10 次）<ol id="histList"></ol></section>
- <section id="rank"><div id="count"></div><div id="board"></div></section>
+ <section id="rank"><div id="count"></div><div id="ready"></div><div id="board"></div></section>
 </div>
 </main>
 <footer>
@@ -130,7 +146,7 @@ let isHost=!param, room=(param||Math.random().toString(36).slice(2,8)).toUpperCa
 const myId=sessionStorageGet();
 function sessionStorageGet(){let v;try{v=sessionStorage.kwid}catch(e){}v=v||Math.random().toString(36).slice(2,12);try{sessionStorage.kwid=v}catch(e){}return v}
 
-let fx=[], lastK=null, lastPhase='';
+let rej={}, quit=false, fx=[], lastK=null, lastPhase='';
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const anim=(el,frames,ms)=>el.animate(calm?frames.map(f=>({opacity:f.opacity??1})):frames,{duration:ms,easing:'ease-out'});
 let client, joined=null, seq=0, deck=[], qi=0, qid=0, end=0, view={phase:'lobby',players:[],watch:0};
@@ -146,7 +162,8 @@ function connect(){
  client.on('close',()=>$('net').textContent='连接中断，重试中…');
  client.on('message',(t,buf)=>{let m;try{m=JSON.parse(buf)}catch(e){return}
   if(isHost)hostReceive(m);
-  else{const old=view.qid;view=m;end=Date.now()+m.left;render(old!==m.qid)}
+  else{const old=view.qid;view=m;end=Date.now()+m.left;render(old!==m.qid);
+   if(joined&&m.rej&&m.rej[myId]===joined.k){joined=null;$('join').hidden=false;alert('这个昵称已有人使用，请换一个');}}
  });
 }
 
@@ -156,10 +173,15 @@ function hostReceive(m){
  if(typeof m.id!=='string')return;
  if(m.t==='join'){
   if(players.has(m.id))return;
+  const name=String(m.nick).trim().slice(0,12).toLowerCase();
+  if(m.role==='player'&&[...players.values()].some(p=>p.nick.trim().toLowerCase()===name)){rej[m.id]=m.k;return publish()}
+  delete rej[m.id];
   const locked=game.phase==='play'&&!solo();
   if(m.role==='player'&&!locked){watchers.delete(m.id);players.set(m.id,{id:m.id,nick:String(m.nick).slice(0,12),score:0,at:++seq})}
   else watchers.add(m.id);
   publish();
+ }else if(m.t==='ready'){const p=players.get(m.id);if(p&&game.phase!=='play'){p.ready=true;publish()}
+ }else if(m.t==='leave'){players.delete(m.id);watchers.delete(m.id);publish()
  }else if(m.t==='ans'&&!solo())answer(m.id,m.qid,!!m.v);
 }
 function publish(){
@@ -167,7 +189,7 @@ function publish(){
  const old=view.qid;
  view={phase:game.phase,mode:game.mode,lang:game.lang,word:game.word,i:qi,n:deck.length,qid,sec:game.sec,
   left:Math.max(0,end-Date.now()),done:game.answers?[...game.answers.keys()]:[],
-  players:list,watch:watchers.size,watchers:[...watchers],fx:fx.slice(-60)};
+  players:list,watch:watchers.size,watchers:[...watchers],fx:fx.slice(-60),rej};
  send('state',view);
  render(old!==qid);
 }
@@ -179,7 +201,7 @@ function start(){
  let pools=[[],[]];
  deck=Array.from({length:n},()=>{const yes=Math.random()<.5,k=yes?0:1;if(!pools[k].length)pools[k]=shuffle(BANK[lang][k]);return{w:pools[k].pop(),yes}});
  game={phase:'play',mode,lang,sec,me:{id:myId,nick:'我',score:0,at:0}};
- players.forEach(p=>{p.score=0;p.at=++seq});
+ players.forEach(p=>{p.score=0;p.at=++seq;p.ready=false});
  qi=0;next();
 }
 let history_=[], lastRec=0;
@@ -233,7 +255,7 @@ function render(fresh){
   if(!el){el=document.createElement('div');el.innerHTML='<em></em><span></span><b></b>';$('board').append(el);rows.set(p.id,el)}
   el.className='row'+(p.id===myId?' me':'');
   el.style.transform=`translateY(${i*48}px)`;
-  el.children[0].textContent=i+1;
+  el.children[0].textContent=i+1;el.children[0].className='r'+(i+1);
   el.children[1].textContent=p.nick+(v.phase==='play'&&v.done.includes(p.id)?'（已答）':'');
   el.children[2].textContent=p.score;
  });
@@ -244,8 +266,22 @@ function render(fresh){
  if(sm){const sc=v.players[0].score;
   if(v.phase==='over'){$('word').textContent=sc;$('info').textContent='本局得分'}else $('info').textContent+=`　得分 ${sc}`}
  $('count').textContent=document.body.classList.contains('solo')?'得分':`排行榜　玩家 ${v.players.length}，观战 ${v.watch}`;
- buttons();effects(v,fresh);
+ buttons();effects(v,fresh);lobbyUI(v);
 }
+function lobbyUI(v){
+ const me=v.players.find(p=>p.id===myId), ps=v.players, n=ps.filter(p=>p.ready).length, all=ps.length>0&&n===ps.length;
+ const host=isHost&&$('kind').value!=='solo'&&v.phase!=='play';
+ $('ready').textContent=!host||!ps.length?'':all?'所有玩家已准备，请裁判开始比赛':`${n} / ${ps.length} 名玩家已准备`;
+ $('ready').classList.toggle('all',all);$('start').classList.toggle('go',host&&all);
+ if(host&&all)$('info').textContent='所有玩家已准备，可以开始了';
+ const show=!isHost&&!!me&&v.phase!=='play';
+ $('lobby').hidden=!show;
+ if(show){$('readyBtn').hidden=!!me.ready;$('readyBtn').textContent=v.phase==='over'?'继续参加':'准备';
+  $('wait').textContent=!me.ready?'':all?'等待裁判开始比赛':'等待其他玩家准备'}
+ if(quit)$('info').textContent='你已退出。想再参加，请重新打开分享链接。';
+}
+$('readyBtn').onclick=()=>send('up',{t:'ready',id:myId},1);
+$('quit').onclick=()=>{send('up',{t:'leave',id:myId},1);joined=null;quit=true;client&&client.end();client=null;view={phase:'lobby',players:[],watch:0};end=0;render(true)};
 function effects(v,fresh){
  if(fresh&&v.phase==='play')anim($('word'),[{transform:'scale(.4) rotate(-6deg)',opacity:0},{transform:'scale(1.12)',opacity:1},{transform:'none',opacity:1}],320);
  const all=v.fx||[], max=all.length?all[all.length-1].k:0;
@@ -286,7 +322,7 @@ setInterval(()=>{
 },50);
 setInterval(()=>{
  if(isHost)publish();
- else if(joined&&!view.players.some(p=>p.id===myId)&&!(view.watchers||[]).includes(myId))send('up',joined,1);
+ else if(joined&&!view.players.some(p=>p.id===myId)&&(!(view.watchers||[]).includes(myId)||(joined.role==='player'&&view.phase!=='play')))send('up',joined,1);
 },1000);
 
 /* 加入与分享 */
@@ -310,7 +346,7 @@ function showJoin(){$('join').hidden=false;$('admin').hidden=$('share').hidden=t
 function join(role){
  const nick=$('nick').value.trim();
  if(!nick)return alert('请填写昵称');
- joined={t:'join',id:myId,nick,role};
+ joined={t:'join',id:myId,nick,role,k:Math.random()};
  $('join').hidden=true;connect();
 }
 $('asP').onclick=()=>join('player');$('asW').onclick=()=>join('watch');
