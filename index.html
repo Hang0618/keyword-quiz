@@ -83,10 +83,17 @@ body.solo #rank{display:none}
 #start.go{background:#218c55;animation:go 1s infinite alternate}
 @keyframes go{to{box-shadow:0 0 0 6px #4ee39a66}}
 @media(prefers-reduced-motion:reduce){#start.go{animation:none}}
+main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.g{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#info{min-height:48px}
+#word,#word.final{height:170px;padding:0;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;line-height:1.2}
+#word.final{font-size:clamp(90px,28vw,140px)}
+@media(max-width:700px){main{grid-template-columns:minmax(0,1fr)}}
+body.solo main{grid-template-columns:minmax(0,1fr)}
 </style>
 </head>
 <body>
-<header><h1>关键字知否</h1><span>版本 7　</span><span id="net">连接中…</span></header>
+<header><h1>关键字知否</h1><span>版本 8　</span><span id="net">连接中…</span></header>
 <main>
 <div>
  <section id="join" hidden>
@@ -146,7 +153,8 @@ let isHost=!param, room=(param||Math.random().toString(36).slice(2,8)).toUpperCa
 const myId=sessionStorageGet();
 function sessionStorageGet(){let v;try{v=sessionStorage.kwid}catch(e){}v=v||Math.random().toString(36).slice(2,12);try{sessionStorage.kwid=v}catch(e){}return v}
 
-const VER=7;
+const VER=8;
+let force=false;
 let rej={}, quit=false, fx=[], lastK=null, lastPhase='';
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const anim=(el,frames,ms)=>el.animate(calm?frames.map(f=>({opacity:f.opacity??1})):frames,{duration:ms,easing:'ease-out'});
@@ -190,7 +198,7 @@ function publish(){
  const old=view.qid;
  view={phase:game.phase,mode:game.mode,lang:game.lang,word:game.word,i:qi,n:deck.length,qid,sec:game.sec,
   left:Math.max(0,end-Date.now()),done:game.answers?[...game.answers.keys()]:[],
-  players:list,watch:watchers.size,watchers:[...watchers],fx:fx.slice(-60),rej,ver:VER};
+  players:list,watch:watchers.size,watchers:[...watchers],fx:fx.slice(-60),rej,ver:VER,gap:!!game.gap};
  send('state',view);
  render(old!==qid);
 }
@@ -224,12 +232,18 @@ drawHist();
 const note=(id,d)=>fx.push({k:++seq,id,d});
 function next(){
  if(game.answers)(solo()?[game.me]:[...players.values()]).forEach(p=>{if(!game.answers.has(p.id))note(p.id,0)});
+ game.answers=null;
+ if(solo())return ask();
+ game.gap=true;end=Date.now()+(qi?2000:5000);publish();
+}
+function ask(){
+ game.gap=false;
  if(qi>=deck.length){game.phase='over';game.answers=null;end=0;if(solo())saveRecord();return publish()}
  game.q=deck[qi++];game.word=game.q.w;game.answers=new Map();qid=Date.now();end=qid+game.sec*1000;publish();
 }
 function score(p,ok){p.score+=ok?1:-1;p.at=++seq;note(p.id,ok?1:-1)}
 function answer(id,q,v){
- if(game.phase!=='play'||q!==qid||Date.now()>end||game.answers.has(id))return;
+ if(game.phase!=='play'||game.gap||q!==qid||Date.now()>end||game.answers.has(id))return;
  const p=solo()?game.me:players.get(id);if(!p)return;
  const ok=v===game.q.yes;game.answers.set(id,ok);
  const all=game.answers.size>=(solo()?1:players.size);
@@ -275,6 +289,11 @@ function lobbyUI(v){
  $('ready').textContent=!host||!ps.length?'':all?'所有玩家已准备，请裁判开始比赛':`${n} / ${ps.length} 名玩家已准备`;
  $('ready').classList.toggle('all',all);$('start').classList.toggle('go',host&&all);
  if(host&&all)$('info').textContent='所有玩家已准备，可以开始了';
+ $('start').textContent=host&&!all&&force?'强制开始':'开始游戏';
+ if(all)force=false;
+ if(v.phase==='play'&&v.gap){$('word').textContent=Math.max(1,Math.ceil((end-Date.now())/1000));$('info').textContent=v.i?'下一题即将出现':'比赛即将开始'}
+ const w=$('word'), len=w.textContent.length;
+ w.style.fontSize=len>4?Math.min(72,w.clientWidth/(len*.62))+'px':'';
  const show=!isHost&&!!me&&v.phase!=='play';
  $('lobby').hidden=!show;
  if(show){$('readyBtn').hidden=!!me.ready;$('readyBtn').textContent=v.phase==='over'?'继续参加':'准备';
@@ -306,7 +325,7 @@ function effects(v,fresh){
 function buttons(){
  const v=view, mine=v.players.some(p=>p.id===myId);
  $('ans').hidden=!(v.phase==='play'&&mine&&(!isHost||v.mode==='solo'));
- const off=picked!==null||(v.done||[]).includes(myId)||Date.now()<holdUntil||Date.now()>=end;
+ const off=!!v.gap||picked!==null||(v.done||[]).includes(myId)||Date.now()<holdUntil||Date.now()>=end;
  ['yes','no'].forEach(k=>{$(k).disabled=off;$(k).classList.toggle('pick',picked===k)});
 }
 function tap(k){
@@ -320,7 +339,9 @@ setInterval(()=>{
  const left=Math.max(0,end-Date.now());
  $('bar').firstChild.classList.toggle('low',left<view.sec*300);
  $('bar').firstChild.style.width=view.phase==='play'?left/(view.sec*10)+'%':'0';
- if(isHost&&game.phase==='play'&&!left)settle();
+ if(view.phase==='play'&&view.gap)$('word').textContent=Math.max(1,Math.ceil(left/1000));
+ if(view.gap)$('bar').firstChild.style.width='0';
+ if(isHost&&game.phase==='play'&&!left)game.gap?ask():settle();
 },50);
 setInterval(()=>{
  if(isHost)publish();
@@ -352,8 +373,11 @@ function join(role){
  $('join').hidden=true;connect();
 }
 $('asP').onclick=()=>join('player');$('asW').onclick=()=>join('watch');
-$('start').onclick=start;
-$('stop').onclick=()=>{game={phase:'lobby'};deck=[];qi=0;end=0;publish()};
+$('start').onclick=()=>{
+ if($('kind').value!=='solo'&&!force&&players.size&&[...players.values()].some(p=>!p.ready)){force=true;return publish()}
+ force=false;start();
+};
+$('stop').onclick=()=>{force=false;game={phase:'lobby'};deck=[];qi=0;end=0;publish()};
 $('again').onclick=start;$('back').onclick=()=>$('stop').onclick();
 $('mode').onchange=()=>$('stop').onclick();
 
