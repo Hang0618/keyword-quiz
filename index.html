@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>关键字知否</title>
+<!--
+外部素材来源：
+MQTT.js (MIT) https://github.com/mqttjs/MQTT.js
+QRCode.js (MIT) https://github.com/davidshimjs/qrcodejs
+EMQX 公共 Broker https://www.emqx.com/en/mqtt/public-mqtt5-broker
+C 关键字 https://en.cppreference.com/w/c/keyword
+Python https://docs.python.org/3/reference/lexical_analysis.html#keywords
+JavaScript https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Lexical_grammar#reserved_words
+-->
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#151a2e;color:#eef1fb;font:16px/1.5 system-ui,sans-serif;padding:16px}
+main{max-width:1000px;margin:auto;display:grid;gap:16px;grid-template-columns:1.6fr 1fr;align-items:start}
+header,footer{max-width:1000px;margin:0 auto 12px;display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap}
+h1{margin:0;font-size:22px}
+section{background:#1f2742;border-radius:14px;padding:16px;margin-bottom:16px}
+input,select,button{font:inherit;border-radius:8px;border:1px solid #46517a;background:#151a2e;color:inherit;padding:8px 10px}
+input,select{width:100%}
+button{cursor:pointer;background:#34406a}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible{outline:3px solid #ffcf5c}
+label{display:block;font-size:14px;color:#aab3d6;margin-bottom:8px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#word{font:700 clamp(36px,9vw,84px)/1.3 ui-monospace,Consolas,monospace;text-align:center;color:#ffcf5c;overflow-wrap:anywhere;padding:28px 0}
+#bar{height:10px;background:#151a2e;border-radius:9px;overflow:hidden}
+#bar i{display:block;height:100%;background:#ffcf5c;width:0}
+#ans button{font-size:30px;padding:22px;margin-top:14px;border:4px solid transparent}
+#yes{background:#218c55}#no{background:#c23f49}
+#ans button.pick{border-color:#fff;opacity:1}
+#board{position:relative;transition:height .3s}
+.row{position:absolute;left:0;right:0;height:42px;display:flex;gap:8px;align-items:center;padding:0 10px;border-radius:8px;background:#2a3458;transition:transform .5s}
+.row b{margin-left:auto;font-size:20px}
+.row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me{outline:2px solid #ffcf5c}
+#qr{background:#fff;padding:10px;width:max-content;margin:10px auto}
+footer{font-size:12px;color:#8891b5;display:block}a{color:#9db7ff}
+[hidden]{display:none!important}
+@media(max-width:700px){main{grid-template-columns:1fr}}
+body{background:radial-gradient(circle at 15% 0,#35306b,transparent 55%),radial-gradient(circle at 100% 100%,#16485a,transparent 50%),#151a2e;min-height:100vh}
+section{border:1px solid #ffffff14;box-shadow:0 12px 30px #0005}
+#word{text-shadow:0 0 28px #ffcf5c66}
+#bar i{transition:width .06s linear,background .3s}
+#bar i.low{background:#ef5b5b;box-shadow:0 0 14px #ef5b5b}
+button{transition:transform .12s,filter .2s}
+button:not(:disabled):hover{filter:brightness(1.15);transform:translateY(-2px)}
+button:not(:disabled):active{transform:scale(.94)}
+.p{color:#4ee39a}.m{color:#ff7777}.z{color:#c3cbea}
+#stage{position:relative}
+#pop{position:absolute;right:16px;top:44px;font-weight:900;font-size:40px;pointer-events:none;opacity:0}
+#pop.z{font-size:22px}
+#soloBar{display:none}
+body.solo #soloBar{display:grid}
+body.solo #share,body.solo #admin{display:none}
+body.solo main{grid-template-columns:1fr;max-width:620px}
+.row i{position:absolute;right:44px;font:900 20px system-ui;pointer-events:none}
+.c{position:fixed;top:-12px;width:9px;height:14px;pointer-events:none}
+#word.final{font-size:clamp(110px,32vw,210px);line-height:1.15}
+#hist{display:none}
+body.solo #hist{display:block}
+body.solo #rank{display:none}
+#hist li{padding:6px 0;border-bottom:1px solid #ffffff14;font-size:14px}
+#hist li b{font-size:20px;margin-right:10px}
+#hist li.new{color:#ffcf5c}
+</style>
+</head>
+<body>
+<header><h1>关键字知否</h1><span id="net">连接中…</span></header>
+<main>
+<div>
+ <section id="join" hidden>
+  <label>昵称<input id="nick" maxlength="12"></label>
+  <div class="g"><button id="asP">作为玩家加入</button><button id="asW">作为观战者加入</button></div>
+ </section>
+ <section id="stage">
+  <div id="info">等待开始</div>
+  <div id="pop" aria-live="polite"></div>
+  <div id="word">?</div>
+  <div id="bar"><i></i></div>
+  <div id="ans" class="g" hidden><button id="yes">是</button><button id="no">否</button></div>
+ </section>
+ <div id="soloBar" class="g"><button id="again">重新开始</button><button id="back">返回控制台</button></div>
+ <section id="admin" hidden>
+  <div class="g">
+   <label>模式<select id="kind"><option value="multi">多人</option><option value="solo">单人</option></select></label>
+   <label>玩法<select id="mode"><option value="race">限时抢答</option><option value="all">全员一起答</option></select></label>
+   <label>语言标准<select id="lang"><option>C99</option><option>C17</option><option>Python</option><option>JavaScript</option></select></label>
+   <label>题数（可自定义）<input id="num" type="number" min="1" max="200" value="10" list="nums"></label>
+   <label>每题秒数（可自定义）<input id="sec" type="number" min="1" max="120" value="5" list="secs"></label>
+  </div>
+  <datalist id="nums"><option>5<option>10<option>15<option>20</datalist>
+  <datalist id="secs"><option>3<option>5<option>10<option>15</datalist>
+  <div class="g"><button id="start">开始游戏</button><button id="stop">结束并回到大厅</button></div>
+ </section>
+</div>
+<div>
+ <section id="share" hidden>
+  房间号 <b id="room"></b>
+  <label id="baseBox">联机网址（部署后填一次即可，本机会记住）<input id="base" placeholder="https://…/index.html"></label>
+  <div id="qr" hidden></div>
+  <a id="link" target="_blank"></a>
+  <button id="copy">复制链接</button>
+ </section>
+ <section id="hist">历史榜（本机最高 10 次）<ol id="histList"></ol></section>
+ <section id="rank"><div id="count"></div><div id="board"></div></section>
+</div>
+</main>
+<footer>
+素材来源：<a href="https://github.com/mqttjs/MQTT.js">MQTT.js</a>、<a href="https://github.com/davidshimjs/qrcodejs">QRCode.js</a>、<a href="https://www.emqx.com/en/mqtt/public-mqtt5-broker">EMQX 公共 Broker</a>；题库参考 <a href="https://en.cppreference.com/w/c/keyword">cppreference（C）</a>、<a href="https://docs.python.org/3/reference/lexical_analysis.html#keywords">Python 文档</a>、<a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Lexical_grammar#reserved_words">MDN（JavaScript）</a>。
+</footer>
+<script>
+const $=id=>document.getElementById(id), W=s=>s.split(' ');
+const c99=W('auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while _Bool _Complex _Imaginary');
+const c11=W('_Alignas _Alignof _Atomic _Generic _Noreturn _Static_assert _Thread_local');
+const cNo=W('print printf string include main define bool true NULL malloc size_t until');
+const BANK={
+ C99:[c99,cNo.concat(c11)],
+ C17:[c99.concat(c11),cNo.concat(W('nullptr alignof static_assert'))],
+ Python:[W('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'),W('print len self range str int list input switch then exec function null true include main')],
+ JavaScript:[W('await break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield'),W('print string include main undefined NaN console require define echo Infinity elif func then until')]
+};
+const param=new URLSearchParams(location.search).get('room');
+let isHost=!param, room=(param||Math.random().toString(36).slice(2,8)).toUpperCase();
+const myId=sessionStorageGet();
+function sessionStorageGet(){let v;try{v=sessionStorage.kwid}catch(e){}v=v||Math.random().toString(36).slice(2,12);try{sessionStorage.kwid=v}catch(e){}return v}
+
+let fx=[], lastK=null, lastPhase='';
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const anim=(el,frames,ms)=>el.animate(calm?frames.map(f=>({opacity:f.opacity??1})):frames,{duration:ms,easing:'ease-out'});
+let client, joined=null, seq=0, deck=[], qi=0, qid=0, end=0, view={phase:'lobby',players:[],watch:0};
+let players=new Map(), watchers=new Set(), game={phase:'lobby'};
+const topic=s=>`kwzf-v1/${room}/${s}`;
+const send=(t,m,qos=0)=>client&&client.connected&&client.publish(topic(t),JSON.stringify(m),{qos});
+
+function connect(){
+ if(client)client.end(true);
+ if(!window.mqtt){$('net').textContent='MQTT 未载入（仅可单机）';return}
+ client=mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+ client.on('connect',()=>{$('net').textContent='已连接';client.subscribe(topic(isHost?'up':'state'),{qos:1})});
+ client.on('close',()=>$('net').textContent='连接中断，重试中…');
+ client.on('message',(t,buf)=>{let m;try{m=JSON.parse(buf)}catch(e){return}
+  if(isHost)hostReceive(m);
+  else{const old=view.qid;view=m;end=Date.now()+m.left;render(old!==m.qid)}
+ });
+}
+
+/* 裁判端：唯一的计分者 */
+const solo=()=>game.mode==='solo';
+function hostReceive(m){
+ if(typeof m.id!=='string')return;
+ if(m.t==='join'){
+  if(players.has(m.id))return;
+  const locked=game.phase==='play'&&!solo();
+  if(m.role==='player'&&!locked){watchers.delete(m.id);players.set(m.id,{id:m.id,nick:String(m.nick).slice(0,12),score:0,at:++seq})}
+  else watchers.add(m.id);
+  publish();
+ }else if(m.t==='ans'&&!solo())answer(m.id,m.qid,!!m.v);
+}
+function publish(){
+ const list=game.phase!=='lobby'&&solo()?[game.me]:[...players.values()];
+ const old=view.qid;
+ view={phase:game.phase,mode:game.mode,lang:game.lang,word:game.word,i:qi,n:deck.length,qid,sec:game.sec,
+  left:Math.max(0,end-Date.now()),done:game.answers?[...game.answers.keys()]:[],
+  players:list,watch:watchers.size,watchers:[...watchers],fx:fx.slice(-60)};
+ send('state',view);
+ render(old!==qid);
+}
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function start(){
+ const mode=$('mode').value, lang=$('lang').value;
+ if(mode!=='solo'&&!players.size)return alert('还没有玩家加入');
+ const n=Math.min(200,Math.max(1,+$('num').value|0||10)), sec=Math.min(120,Math.max(1,+$('sec').value||5));
+ let pools=[[],[]];
+ deck=Array.from({length:n},()=>{const yes=Math.random()<.5,k=yes?0:1;if(!pools[k].length)pools[k]=shuffle(BANK[lang][k]);return{w:pools[k].pop(),yes}});
+ game={phase:'play',mode,lang,sec,me:{id:myId,nick:'我',score:0,at:0}};
+ players.forEach(p=>{p.score=0;p.at=++seq});
+ qi=0;next();
+}
+let history_=[], lastRec=0;
+try{history_=JSON.parse(localStorage.kwHistory)||[]}catch(e){}
+function drawHist(){
+ $('histList').textContent='';
+ [...history_].sort((a,b)=>b.score-a.score||a.t-b.t).slice(0,10).forEach(h=>{
+  const li=document.createElement('li'), b=document.createElement('b');
+  b.textContent=h.score+' 分';if(h.t===lastRec)li.className='new';
+  li.append(b,`${h.lang}，${h.n} 题，每题 ${h.sec} 秒，${new Date(h.t).toLocaleString()}`);$('histList').append(li)});
+ if(!history_.length)$('histList').textContent='完成一局后，成绩会记录在这里。';
+}
+function saveRecord(){
+ lastRec=Date.now();history_.push({t:lastRec,score:game.me.score,lang:game.lang,n:deck.length,sec:game.sec});
+ try{localStorage.kwHistory=JSON.stringify(history_)}catch(e){}
+ drawHist();
+}
+drawHist();
+const note=(id,d)=>fx.push({k:++seq,id,d});
+function next(){
+ if(game.answers)(solo()?[game.me]:[...players.values()]).forEach(p=>{if(!game.answers.has(p.id))note(p.id,0)});
+ if(qi>=deck.length){game.phase='over';game.answers=null;end=0;if(solo())saveRecord();return publish()}
+ game.q=deck[qi++];game.word=game.q.w;game.answers=new Map();qid=Date.now();end=qid+game.sec*1000;publish();
+}
+function score(p,ok){p.score+=ok?1:-1;p.at=++seq;note(p.id,ok?1:-1)}
+function answer(id,q,v){
+ if(game.phase!=='play'||q!==qid||Date.now()>end||game.answers.has(id))return;
+ const p=solo()?game.me:players.get(id);if(!p)return;
+ const ok=v===game.q.yes;game.answers.set(id,ok);
+ const all=game.answers.size>=(solo()?1:players.size);
+ if(game.mode==='race'){score(p,ok);if(ok||all)next();else publish()}
+ else if(all)settle();else publish();
+}
+function settle(){
+ if(game.mode!=='race')game.answers.forEach((ok,id)=>score(solo()?game.me:players.get(id),ok));
+ next();
+}
+
+/* 画面 */
+const rows=new Map();
+let picked=null, holdUntil=0;
+function render(fresh){
+ const v=view;
+ if(fresh){picked=null;holdUntil=Date.now()+250;setTimeout(buttons,260)}
+ $('word').textContent=v.phase==='play'?v.word:v.phase==='over'?'结束':'?';
+ $('info').textContent=v.phase==='play'?`${v.lang}　第 ${v.i} / ${v.n} 题，它是关键字吗？`:v.phase==='over'?'本局结束':'等待裁判开始';
+ const list=[...v.players].sort((a,b)=>b.score-a.score||a.at-b.at);
+ rows.forEach((el,id)=>{if(!list.some(p=>p.id===id)){el.remove();rows.delete(id)}});
+ list.forEach((p,i)=>{
+  let el=rows.get(p.id);
+  if(!el){el=document.createElement('div');el.innerHTML='<em></em><span></span><b></b>';$('board').append(el);rows.set(p.id,el)}
+  el.className='row'+(p.id===myId?' me':'');
+  el.style.transform=`translateY(${i*48}px)`;
+  el.children[0].textContent=i+1;
+  el.children[1].textContent=p.nick+(v.phase==='play'&&v.done.includes(p.id)?'（已答）':'');
+  el.children[2].textContent=p.score;
+ });
+ $('board').style.height=list.length*48+'px';
+ document.body.classList.toggle('solo',isHost&&v.mode==='solo'&&v.phase!=='lobby');
+ const sm=document.body.classList.contains('solo');
+ $('word').classList.toggle('final',sm&&v.phase==='over');
+ if(sm){const sc=v.players[0].score;
+  if(v.phase==='over'){$('word').textContent=sc;$('info').textContent='本局得分'}else $('info').textContent+=`　得分 ${sc}`}
+ $('count').textContent=document.body.classList.contains('solo')?'得分':`排行榜　玩家 ${v.players.length}，观战 ${v.watch}`;
+ buttons();effects(v,fresh);
+}
+function effects(v,fresh){
+ if(fresh&&v.phase==='play')anim($('word'),[{transform:'scale(.4) rotate(-6deg)',opacity:0},{transform:'scale(1.12)',opacity:1},{transform:'none',opacity:1}],320);
+ const all=v.fx||[], max=all.length?all[all.length-1].k:0;
+ if(lastK===null&&!isHost&&v.fx){lastK=max}
+ all.filter(e=>e.k>lastK).forEach(e=>{
+  const text=e.d>0?'+1':e.d<0?'-1':'未作答', cls=e.d>0?'p':e.d<0?'m':'z', row=rows.get(e.id);
+  if(row){const b=document.createElement('i');b.className=cls;b.textContent=text;row.append(b);
+   anim(b,[{transform:'translateY(14px) scale(.6)',opacity:0},{transform:'scale(1.4)',opacity:1},{transform:'translateY(-20px)',opacity:0}],1300).onfinish=()=>b.remove();
+   if(e.d)anim(row,[{filter:'brightness(2)'},{filter:'none'}],600)}
+  if(e.id===myId){const o=$('pop');o.className=cls;o.textContent=text;o.getAnimations().forEach(a=>a.cancel());
+   anim(o,[{opacity:0,transform:'scale(.3)'},{opacity:1,transform:'scale(1.15)',offset:.25},{opacity:1,transform:'none',offset:.7},{opacity:0,transform:'translateY(-60px)'}],1100);
+   if(e.d<0&&!calm)anim($('stage'),[0,-12,10,-7,4,0].map(x=>({transform:`translateX(${x}px)`})),400)}
+ });
+ if(v.fx||isHost)lastK=Math.max(lastK||0,max);
+ if(v.phase==='over'&&lastPhase==='play'&&!calm)for(let i=0;i<60;i++){
+  const c=document.createElement('div');c.className='c';c.style.left=Math.random()*98+'vw';c.style.background=`hsl(${Math.random()*360} 85% 62%)`;document.body.append(c);
+  c.animate([{transform:'none'},{transform:`translate(${Math.random()*160-80}px,105vh) rotate(${Math.random()*900}deg)`}],{duration:1500+Math.random()*1500,fill:'forwards'}).onfinish=()=>c.remove()}
+ lastPhase=v.phase;
+}
+function buttons(){
+ const v=view, mine=v.players.some(p=>p.id===myId);
+ $('ans').hidden=!(v.phase==='play'&&mine&&(!isHost||v.mode==='solo'));
+ const off=picked!==null||(v.done||[]).includes(myId)||Date.now()<holdUntil||Date.now()>=end;
+ ['yes','no'].forEach(k=>{$(k).disabled=off;$(k).classList.toggle('pick',picked===k)});
+}
+function tap(k){
+ if($(k).disabled)return;
+ picked=k;const q=view.qid,v=k==='yes';buttons();
+ if(isHost)answer(myId,q,v);else send('up',{t:'ans',id:myId,qid:q,v},1);
+}
+$('yes').onclick=()=>tap('yes');$('no').onclick=()=>tap('no');
+
+setInterval(()=>{
+ const left=Math.max(0,end-Date.now());
+ $('bar').firstChild.classList.toggle('low',left<view.sec*300);
+ $('bar').firstChild.style.width=view.phase==='play'?left/(view.sec*10)+'%':'0';
+ if(isHost&&game.phase==='play'&&!left)settle();
+},50);
+setInterval(()=>{
+ if(isHost)publish();
+ else if(joined&&!view.players.some(p=>p.id===myId)&&!(view.watchers||[]).includes(myId))send('up',joined,1);
+},1000);
+
+/* 加入与分享 */
+function shareLink(){
+ const base=location.protocol.startsWith('http')?location.href:$('base').value.trim();
+ $('baseBox').hidden=location.protocol.startsWith('http');
+ let url='';
+ if(base)try{const u=new URL(base);u.search='?room='+room;u.hash='';url=u.href}catch(e){}
+ $('link').textContent=url;$('link').href=url;$('copy').hidden=!url;
+ $('qr').innerHTML='';$('qr').hidden=!url||!window.QRCode;
+ if(url&&window.QRCode)new QRCode($('qr'),{text:url,width:180,height:180});
+}
+try{$('base').value=localStorage.kwBase||''}catch(e){}
+$('base').oninput=()=>{try{localStorage.kwBase=$('base').value.trim()}catch(e){}shareLink()};
+$('kind').onchange=()=>{
+ const list=$('kind').value==='solo'?[['solo','练习']]:[['race','限时抢答'],['all','全员一起答']];
+ $('mode').replaceChildren(...list.map(([v,t])=>new Option(t,v)));$('stop').onclick();$('share').hidden=$('rank').hidden=$('kind').value==='solo';
+};
+$('copy').onclick=()=>navigator.clipboard?.writeText($('link').href).then(()=>$('copy').textContent='已复制');
+function showJoin(){$('join').hidden=false;$('admin').hidden=$('share').hidden=true}
+function join(role){
+ const nick=$('nick').value.trim();
+ if(!nick)return alert('请填写昵称');
+ joined={t:'join',id:myId,nick,role};
+ $('join').hidden=true;connect();
+}
+$('asP').onclick=()=>join('player');$('asW').onclick=()=>join('watch');
+$('start').onclick=start;
+$('stop').onclick=()=>{game={phase:'lobby'};deck=[];qi=0;end=0;publish()};
+$('again').onclick=start;$('back').onclick=()=>$('stop').onclick();
+$('mode').onchange=()=>$('stop').onclick();
+
+if(isHost){$('admin').hidden=$('share').hidden=false;$('room').textContent=room;shareLink();connect();$('kind').onchange()}
+else showJoin();
+render(true);
+</script>
+</body>
+</html>
