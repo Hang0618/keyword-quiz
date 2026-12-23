@@ -600,7 +600,7 @@ body.playing #admin .g,body.playing #soloBar{grid-template-columns:1fr}
 </style>
 </head>
 <body>
-<header><h1>关键字知否</h1><span>版本 11 </span><button id="mute">音效：开</button><span id="net">连接中…</span></header>
+<header><h1>关键字知否</h1><span>版本 12 </span><button id="mute">音效：开</button><span id="net">连接中…</span></header>
 <main>
 <div>
  <section id="join" hidden>
@@ -616,6 +616,7 @@ body.playing #admin .g,body.playing #soloBar{grid-template-columns:1fr}
   <div id="ans" class="g" hidden><button id="yes">✓ 是</button><button id="no">✗ 否</button></div>
  </section>
  <div id="soloBar" class="g"><button id="again">重新开始</button><button id="back">返回控制台</button></div>
+ <section id="review" hidden><b>本局错题</b><ul id="missList"></ul></section>
  <section id="admin" hidden>
   <div class="g">
    <label>模式<select id="kind"><option value="multi">多人</option><option value="solo">单人</option></select></label>
@@ -660,7 +661,9 @@ let isHost=!param, room=(param||Math.random().toString(36).slice(2,8)).toUpperCa
 const myId=sessionStorageGet();
 function sessionStorageGet(){let v;try{v=sessionStorage.kwid}catch(e){}v=v||Math.random().toString(36).slice(2,12);try{sessionStorage.kwid=v}catch(e){}return v}
 
-const VER=11;
+const VER=12;
+/* 把 GitHub Pages 网址填在引号里，例如 https://用户名.github.io/仓库名/ */
+const PUBLIC_URL='https://hang0618.github.io/keyword-quiz/';
 /* 音效由 Web Audio API 即时合成，没有使用外部音频素材 */
 let ac, mute=false;const ticked=new Set();
 function beep(f,d,wait=0,type='sine'){
@@ -749,7 +752,8 @@ drawHist();
 const note=(id,d)=>fx.push({k:++seq,id,d});
 function next(){
  if(game.answers){
-  if(solo()){if(!game.answers.has(game.me.id))score(game.me,false)}
+  if(solo()){if(!game.answers.has(game.me.id))score(game.me,false);
+   if(game.answers.get(game.me.id)!==true)(game.miss=game.miss||[]).push({w:game.q.w,yes:game.q.yes,late:!game.answers.has(game.me.id)})}
   else players.forEach(p=>{if(!game.answers.has(p.id)&&!(p.id in game.cool))note(p.id,0)});
  }
  game.answers=null;
@@ -809,6 +813,11 @@ function render(fresh){
  if(race&&!v.gap)$('info').textContent+='（不限时）';
  document.body.classList.toggle('playing',isHost&&v.phase==='play');
  $('bar').style.visibility=race&&!v.gap?'hidden':'';
+ const done=isHost&&sm&&v.phase==='over';
+ $('review').hidden=!done;
+ if(done){$('missList').textContent='';
+  (game.miss||[]).forEach(m=>{const li=document.createElement('li');li.textContent=`${m.w}：${m.yes?'是':'不是'} ${game.lang} 关键字（${m.late?'超时':'答错'}）`;$('missList').append(li)});
+  if(!game.miss)$('missList').textContent='全部答对，没有错题。'}
  $('count').textContent=document.body.classList.contains('solo')?'得分':`排行榜 玩家 ${v.players.length}，观战 ${v.watch}`;
  buttons();effects(v,fresh);lobbyUI(v);
 }
@@ -889,8 +898,8 @@ setInterval(()=>{
 
 /* 加入与分享 */
 function shareLink(){
- const base=location.protocol.startsWith('http')?location.href:$('base').value.trim();
- $('baseBox').hidden=location.protocol.startsWith('http');
+ const base=location.protocol.startsWith('http')?location.href:(PUBLIC_URL||$('base').value.trim());
+ $('baseBox').hidden=location.protocol.startsWith('http')||!!PUBLIC_URL;
  let url='';
  if(base)try{const u=new URL(base);u.search='?room='+room;u.hash='';url=u.href}catch(e){}
  $('link').textContent=url;$('link').href=url;$('copy').hidden=!url;
