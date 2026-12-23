@@ -597,10 +597,13 @@ footer a:hover{text-decoration:underline}
 }
 body.playing #admin .g:first-child,body.playing #start,body.playing #again{display:none}
 body.playing #admin .g,body.playing #soloBar{grid-template-columns:1fr}
+.chips{display:flex;gap:6px;margin-top:6px}
+.chips button{flex:1;min-width:0;padding:4px 0;font-size:13px;box-shadow:none;background:#ffffff14}
+.chips button.on{background:#f5b841;color:#151a2e;font-weight:800}
 </style>
 </head>
 <body>
-<header><h1>关键字知否</h1><span>版本 12 </span><button id="mute">音效：开</button><span id="net">连接中…</span></header>
+<header><h1>关键字知否</h1><span>版本 13 </span><button id="mute">音效：开</button><span id="net">连接中…</span></header>
 <main>
 <div>
  <section id="join" hidden>
@@ -622,11 +625,9 @@ body.playing #admin .g,body.playing #soloBar{grid-template-columns:1fr}
    <label>模式<select id="kind"><option value="multi">多人</option><option value="solo">单人</option></select></label>
    <label>玩法<select id="mode"><option value="race">限时抢答</option><option value="all">全员一起答</option></select></label>
    <label>语言标准<select id="lang"><option>C99</option><option>C17</option><option>Python</option><option>JavaScript</option></select></label>
-   <label>题数（可自定义）<input id="num" type="number" min="1" max="200" value="10" list="nums"></label>
-   <label>每题秒数（可自定义）<input id="sec" type="number" min="1" max="120" value="5" list="secs"></label>
+   <label>题数（可自定义）<input id="num" type="number" min="1" max="200" value="10"></label>
+   <label>每题秒数（可自定义）<input id="sec" type="number" min="1" max="120" value="5"></label>
   </div>
-  <datalist id="nums"><option>5<option>10<option>15<option>20</datalist>
-  <datalist id="secs"><option>3<option>5<option>10<option>15</datalist>
   <div class="g"><button id="start">开始游戏</button><button id="stop">结束并回到大厅</button></div>
  </section>
 </div>
@@ -661,9 +662,9 @@ let isHost=!param, room=(param||Math.random().toString(36).slice(2,8)).toUpperCa
 const myId=sessionStorageGet();
 function sessionStorageGet(){let v;try{v=sessionStorage.kwid}catch(e){}v=v||Math.random().toString(36).slice(2,12);try{sessionStorage.kwid=v}catch(e){}return v}
 
-const VER=12;
+const VER=13;
 /* 把 GitHub Pages 网址填在引号里，例如 https://用户名.github.io/仓库名/ */
-const PUBLIC_URL='https://hang0618.github.io/keyword-quiz/';
+const PUBLIC_URL='';
 /* 音效由 Web Audio API 即时合成，没有使用外部音频素材 */
 let ac, mute=false;const ticked=new Set();
 function beep(f,d,wait=0,type='sine'){
@@ -878,6 +879,15 @@ function tap(k){
  if(isHost)answer(myId,q,v);else send('up',{t:'ans',id:myId,qid:q,v},1);
 }
 setInterval(()=>$('sec').disabled=$('kind').value!=='solo'&&$('mode').value==='race',200);
+/* 题数、秒数的快捷按钮，输入框仍可填任意值 */
+for(const [id,vals] of [['num',[5,10,15,20]],['sec',[3,5,10,15]]]){
+ const box=document.createElement('div');box.className='chips';$(id).after(box);
+ const mark=()=>[...box.children].forEach(b=>b.classList.toggle('on',b.textContent===$(id).value));
+ vals.forEach(n=>{const b=document.createElement('button');b.type='button';b.textContent=n;
+  b.onclick=e=>{e.preventDefault();$(id).value=n;mark()};box.append(b)});
+ $(id).addEventListener('input',mark);mark();
+ setInterval(()=>[...box.children].forEach(b=>b.disabled=$(id).disabled),200);
+}
 $('mute').onclick=()=>{mute=!mute;$('mute').textContent=mute?'音效：关':'音效：开'};
 $('yes').onclick=()=>tap('yes');$('no').onclick=()=>tap('no');
 
