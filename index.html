@@ -600,10 +600,20 @@ body.playing #admin .g,body.playing #soloBar{grid-template-columns:1fr}
 .chips{display:flex;gap:6px;margin-top:6px}
 .chips button{flex:1;min-width:0;padding:4px 0;font-size:13px;box-shadow:none;background:#ffffff14}
 .chips button.on{background:#f5b841;color:#151a2e;font-weight:800}
+#kind,#mode,#lang{display:none}
+.picks{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.picks button{flex:1 1 40%;padding:10px 6px;background:#ffffff14;box-shadow:none}
+.picks button.on{background:#f5b841;color:#151a2e;font-weight:800}
+body.one main{grid-template-columns:minmax(0,1fr);max-width:620px}
+input[type=number]{-moz-appearance:textfield;appearance:textfield;text-align:center}
+input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.step{display:flex;gap:6px;align-items:stretch}
+.step input{flex:1;min-width:0;height:40px;margin:0}
+.step button{width:44px;flex:none;padding:0;height:40px;min-height:0;font-size:20px;background:#ffffff14;box-shadow:none}
 </style>
 </head>
 <body>
-<header><h1>关键字知否</h1><span>版本 13 </span><button id="mute">音效：开</button><span id="net">连接中…</span></header>
+<header><h1>关键字知否</h1><span>版本 15 </span><button id="mute">音效：开</button><span id="net">连接中…</span></header>
 <main>
 <div>
  <section id="join" hidden>
@@ -662,7 +672,7 @@ let isHost=!param, room=(param||Math.random().toString(36).slice(2,8)).toUpperCa
 const myId=sessionStorageGet();
 function sessionStorageGet(){let v;try{v=sessionStorage.kwid}catch(e){}v=v||Math.random().toString(36).slice(2,12);try{sessionStorage.kwid=v}catch(e){}return v}
 
-const VER=13;
+const VER=15;
 /* 把 GitHub Pages 网址填在引号里，例如 https://用户名.github.io/仓库名/ */
 const PUBLIC_URL='https://hang0618.github.io/keyword-quiz/';
 /* 音效由 Web Audio API 即时合成，没有使用外部音频素材 */
@@ -673,7 +683,7 @@ function beep(f,d,wait=0,type='sine'){
  o.type=type;o.frequency.value=f;g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d);
 }
-const sfx={ok:()=>{beep(660,.12);beep(990,.22,.1)},no:()=>beep(170,.35,0,'sawtooth'),go:()=>[523,659,784,1047].forEach((f,i)=>beep(f,.16,i*.09,'triangle')),tick:()=>beep(880,.07,0,'square')};
+const sfx={ok:()=>{beep(660,.12);beep(990,.22,.1)},no:()=>beep(170,.35,0,'sawtooth'),go:()=>[523,659,784,1047].forEach((f,i)=>beep(f,.16,i*.09,'triangle')),tick:()=>beep(880,.07,0,'square'),win:()=>[[523,0],[523,.15],[523,.3],[659,.45],[784,.75],[659,.95],[1047,1.15]].forEach(([f,t],i)=>{beep(f,i===6?.9:.22,t,'triangle');beep(f/2,i===6?.9:.22,t)})};
 addEventListener('click',()=>{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ac=ac||new A();ac.resume()},true);
 let force=false;
 let rej={}, quit=false, fx=[], lastK=null, lastPhase='';
@@ -819,6 +829,7 @@ function render(fresh){
  if(done){$('missList').textContent='';
   (game.miss||[]).forEach(m=>{const li=document.createElement('li');li.textContent=`${m.w}：${m.yes?'是':'不是'} ${game.lang} 关键字（${m.late?'超时':'答错'}）`;$('missList').append(li)});
   if(!game.miss)$('missList').textContent='全部答对，没有错题。'}
+ $('stage').hidden=isHost&&v.phase==='lobby';
  $('count').textContent=document.body.classList.contains('solo')?'得分':`排行榜 玩家 ${v.players.length}，观战 ${v.watch}`;
  buttons();effects(v,fresh);lobbyUI(v);
 }
@@ -842,6 +853,24 @@ function lobbyUI(v){
 }
 $('readyBtn').onclick=()=>send('up',{t:'ready',id:myId},1);
 $('quit').onclick=()=>{send('up',{t:'leave',id:myId},1);joined=null;quit=true;client&&client.end();client=null;view={phase:'lobby',players:[],watch:0};end=0;render(true)};
+/* 单人时收起联机框，其余内容滑到中央 */
+let turn=0;
+function layout(one){
+ const left=document.querySelector('main>div'), sides=[$('share'),$('rank')], body=document.body;
+ const was=!sides[0].hidden, a=left.getBoundingClientRect(), rects=sides.map(x=>x.getBoundingClientRect());
+ [left,...sides].forEach(x=>x.getAnimations().forEach(n=>n.cancel()));
+ sides.forEach(x=>x.style.cssText='');
+ const ghost=one&&was&&!calm;
+ /* 要收起的框先固定在原位淡出，其余内容同时平滑移到中央 */
+ if(ghost)sides.forEach((x,i)=>{const q=rects[i];
+  x.style.cssText=`position:fixed;left:${q.left}px;top:${q.top}px;width:${q.width}px;margin:0;pointer-events:none`;
+  x.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateX(40px) scale(.96)'}],{duration:450,easing:'ease',fill:'forwards'}).onfinish=()=>{x.hidden=true;x.style.cssText='';x.getAnimations().forEach(n=>n.cancel())}});
+ else sides.forEach(x=>x.hidden=one);
+ body.classList.toggle('one',one);
+ const b=left.getBoundingClientRect();
+ if(!calm&&a.width&&(a.left!==b.left||a.width!==b.width))left.animate([{width:a.width+'px',transform:`translateX(${a.left-b.left}px)`},{width:b.width+'px',transform:'none'}],{duration:550,easing:'cubic-bezier(.4,0,.2,1)'});
+ if(!one&&!was)sides.forEach(x=>anim(x,[{opacity:0,transform:'translateX(60px) scale(.9)'},{opacity:1,transform:'none'}],450));
+}
 function effects(v,fresh){
  if(fresh&&v.phase==='play')anim($('word'),[{transform:'scale(.4) rotate(-6deg)',opacity:0},{transform:'scale(1.12)',opacity:1},{transform:'none',opacity:1}],320);
  if(fresh&&v.phase==='play'&&v.i===1)sfx.go();
@@ -860,6 +889,10 @@ function effects(v,fresh){
  });
  heard.forEach(k=>sfx[k]());
  if(v.fx||isHost)lastK=Math.max(lastK||0,max);
+ if(v.phase==='over'&&lastPhase==='play'&&v.mode!=='solo'){
+  const place=[...v.players].sort((a,b)=>b.score-a.score||a.at-b.at).findIndex(p=>p.id===myId);
+  if(isHost||(place>=0&&place<3))setTimeout(()=>sfx.win(),500);
+ }
  if(v.phase==='over'&&lastPhase==='play'&&!calm)for(let i=0;i<60;i++){
   const c=document.createElement('div');c.className='c';c.style.left=Math.random()*98+'vw';c.style.background=`hsl(${Math.random()*360} 85% 62%)`;document.body.append(c);
   c.animate([{transform:'none'},{transform:`translate(${Math.random()*160-80}px,105vh) rotate(${Math.random()*900}deg)`}],{duration:1500+Math.random()*1500,fill:'forwards'}).onfinish=()=>c.remove()}
@@ -878,7 +911,8 @@ function tap(k){
  if(view.mode==='race')setTimeout(()=>{if(view.qid===q){picked=null;buttons()}},2100);
  if(isHost)answer(myId,q,v);else send('up',{t:'ans',id:myId,qid:q,v},1);
 }
-setInterval(()=>$('sec').disabled=$('kind').value!=='solo'&&$('mode').value==='race',200);
+setInterval(()=>{const box=$('sec').closest('label'), off=$('kind').value!=='solo'&&$('mode').value==='race';
+ if(box.hidden!==off){box.hidden=off;if(!off)anim(box,[{opacity:0,transform:'translateY(-8px)'},{opacity:1,transform:'none'}],300)}},100);
 /* 题数、秒数的快捷按钮，输入框仍可填任意值 */
 for(const [id,vals] of [['num',[5,10,15,20]],['sec',[3,5,10,15]]]){
  const box=document.createElement('div');box.className='chips';$(id).after(box);
@@ -887,6 +921,24 @@ for(const [id,vals] of [['num',[5,10,15,20]],['sec',[3,5,10,15]]]){
   b.onclick=e=>{e.preventDefault();$(id).value=n;mark()};box.append(b)});
  $(id).addEventListener('input',mark);mark();
  setInterval(()=>[...box.children].forEach(b=>b.disabled=$(id).disabled),200);
+}
+/* 模式、玩法、语言：用带图标的按钮代替下拉框 */
+const ICON={multi:'👥',solo:'👤',race:'⚡',all:'🤝',C99:'🔧',C17:'⚙️',Python:'🐍',JavaScript:'🟨'};
+for(const id of ['kind','mode','lang']){
+ const sel=$(id), box=document.createElement('div');box.className='picks';sel.after(box);
+ let last='';
+ const draw=()=>{const key=[...sel.options].map(o=>o.value).join()+'|'+sel.value;if(key===last)return;last=key;box.textContent='';
+  [...sel.options].forEach(o=>{const b=document.createElement('button');b.type='button';
+   b.textContent=`${id==='mode'&&o.value==='solo'?'📖':ICON[o.value]||''} ${o.text}`;b.className=o.value===sel.value?'on':'';
+   b.onclick=e=>{e.preventDefault();if(sel.value===o.value)return;sel.value=o.value;sel.dispatchEvent(new Event('change'));draw()};box.append(b)})};
+ draw();setInterval(draw,100);
+}
+/* 自定义加减按钮，取代浏览器的上下箭头 */
+for(const id of ['num','sec']){
+ const input=$(id), w=document.createElement('div');w.className='step';input.closest('label').htmlFor=id;input.before(w);
+ const make=(text,d,name)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',name);
+  b.onclick=()=>{input.value=Math.min(+input.max,Math.max(+input.min,(+input.value||0)+d));input.dispatchEvent(new Event('input'))};return b};
+ w.append(make('−',-1,'减少'),input,make('+',1,'增加'));
 }
 $('mute').onclick=()=>{mute=!mute;$('mute').textContent=mute?'音效：关':'音效：开'};
 $('yes').onclick=()=>tap('yes');$('no').onclick=()=>tap('no');
@@ -920,7 +972,7 @@ try{$('base').value=localStorage.kwBase||''}catch(e){}
 $('base').oninput=()=>{try{localStorage.kwBase=$('base').value.trim()}catch(e){}shareLink()};
 $('kind').onchange=()=>{
  const list=$('kind').value==='solo'?[['solo','练习']]:[['race','限时抢答'],['all','全员一起答']];
- $('mode').replaceChildren(...list.map(([v,t])=>new Option(t,v)));$('stop').onclick();$('share').hidden=$('rank').hidden=$('kind').value==='solo';
+ $('mode').replaceChildren(...list.map(([v,t])=>new Option(t,v)));$('stop').onclick();layout($('kind').value==='solo');
 };
 $('copy').onclick=()=>navigator.clipboard?.writeText($('link').href).then(()=>$('copy').textContent='已复制');
 function showJoin(){$('join').hidden=false;$('admin').hidden=$('share').hidden=true}
